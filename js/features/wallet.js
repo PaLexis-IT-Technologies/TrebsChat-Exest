@@ -1,197 +1,83 @@
-function updateBalanceUI() {
-  const treb = formatCoin(state.profile?.coins);
-  const mile = formatCoin(state.profile?.mile_coins);
-  const trebEl = el('treb-balance');
-  const mileEl = el('mile-balance');
-  if (trebEl) trebEl.textContent = treb;
-  if (mileEl) mileEl.textContent = mile;
-  const wTreb = el('wallet-treb');
-  const wMile = el('wallet-mile');
-  if (wTreb) wTreb.textContent = treb;
-  if (wMile) wMile.textContent = mile;
-  const wAddr = el('wallet-address');
-  if (wAddr) wAddr.value = state.profile?.wallet_address || '';
-  const premBal = el('premium-balance');
-  if (premBal) premBal.textContent = `${treb} TREB Coin`;
-}
-
-async function refreshBalances() {
-  if (!state.user) return;
-  const { data } = await sb
-    .from('profiles')
-    .select('coins, mile_coins, wallet_address, premium_until, premium_badge_emoji')
-    .eq('id', state.user.id)
-    .single();
-  if (data) {
-    state.profile = { ...(state.profile || {}), ...data };
-    state.profilesMap.set(state.user.id, state.profile);
-    updateBalanceUI();
-  }
-}
-
-function updateExchangePreview() {
-  const input = el('exchange-amount');
-  const preview = el('exchange-preview');
-  const rateLabel = el('exchange-rate-label');
-  if (rateLabel) {
-    rateLabel.textContent = `1 TREB Coin = ${TREB_TO_MILE_RATE} MILE Coin  •  1 MILE Coin = ${MILE_TO_TREB_RATE} TREB Coin`;
-  }
-  if (!input || !preview) return;
-  const mileAmount = Number(input.value || 0);
-  if (!mileAmount || mileAmount <= 0) {
-    preview.textContent = 'Получите: 0.00 TREB Coin';
-    return;
-  }
-  const trebOut = mileAmount * MILE_TO_TREB_RATE;
-  preview.textContent = `Получите: ${formatCoin(trebOut)} TREB Coin`;
-}
-
 function openWalletModal() {
-  updateBalanceUI();
-  const msg = el('transfer-msg');
-  if (msg) msg.textContent = '';
+  if (el('wallet-treb')) el('wallet-treb').textContent = formatCoin(state.profile?.coins);
+  if (el('wallet-mile')) el('wallet-mile').textContent = formatCoin(state.profile?.mile_coins);
+  if (el('wallet-address')) el('wallet-address').textContent = state.profile?.wallet_address || state.user?.id || '';
+  if (el('wallet-msg')) el('wallet-msg').textContent = '';
   openModal('wallet-modal');
 }
 
+async function sendTransfer() {
+  const to = (el('transfer-to')?.value || '').trim().replace(/^@/, '');
+  const amount = Number(el('transfer-amount')?.value || 0);
+  const msgEl = el('wallet-msg');
+  if (!to || !amount || amount <= 0) {
+    if (msgEl) msgEl.textContent = 'Укажите получателя и сумму';
+    return;
+  }
+  const { error } = await sb.rpc('transfer_coins', { recipient_username: to, amount });
+  if (error) {
+    if (msgEl) msgEl.textContent = error.message;
+    return;
+  }
+  if (msgEl) msgEl.textContent = 'Перевод выполнен';
+  await loadMyProfile();
+  if (el('wallet-treb')) el('wallet-treb').textContent = formatCoin(state.profile?.coins);
+  if (el('transfer-amount')) el('transfer-amount').value = '';
+
+  await loadAllProfiles();
+  const recipient = Array.from(state.profilesMap.values()).find(
+    (p) => (p.username || '').toLowerCase() === to.toLowerCase()
+  );
+  if (recipient && recipient.id !== state.user.id && typeof ensureDirectRoomId === 'function') {
+    const dmRoomId = await ensureDirectRoomId(recipient.id);
+    if (dmRoomId) {
+      const fromTag = '@' + (state.profile?.username || 'User').replace(/^@/, '');
+      const toTag = '@' + (recipient.username || to).replace(/^@/, '');
+      await sb.from('messages').insert({
+        room_id: dmRoomId,
+        user_id: state.user.id,
+        username: state.profile?.username || 'User',
+        content: `Перевод: ${fromTag} → ${toTag} • ${formatCoin(amount)} TREB Coin`,
+        msg_type: 'system',
+        is_silent: false
+      });
+      if (state.activeRoomId === dmRoomId && typeof loadMessages === 'function') {
+        await loadMessages(dmRoomId);
+      }
+    }
+  }
+}
+
 function openExchangeModal() {
-  const msg = el('exchange-msg');
-  if (msg) msg.textContent = '';
-  updateExchangePreview();
+  if (el('exchange-msg')) el('exchange-msg').textContent = '';
   openModal('exchange-modal');
 }
 
-function renderPremiumModal() {
-  updateBalanceUI();
-  const statusEl = el('premium-status-text');
-  if (statusEl) {
-    if (isUserPremium(state.profile)) {
-      statusEl.textContent = `Premium активен до ${formatPremiumUntil(state.profile.premium_until)}`;
-    } else {
-      statusEl.textContent = 'Trebs Premium не подключён';
-    }
-  }
-  const grid = el('premium-plans-grid');
-  if (!grid) return;
-  grid.innerHTML = '';
-  PREMIUM_PLANS.forEach((plan) => {
-    const card = document.createElement('div');
-    card.className = 'plan-card' + (plan.months === 12 ? ' best' : '');
-    const head = document.createElement('div');
-    head.className = 'plan-card-head';
-    const title = document.createElement('strong');
-    title.textContent = plan.label;
-    head.appendChild(title);
-    if (plan.badge) {
-      const b = document.createElement('span');
-      b.className = 'plan-badge';
-      b.textContent = plan.badge;
-      head.appendChild(b);
-    }
-    const price = document.createElement('div');
-    price.style.fontFamily = 'var(--font-display)';
-    price.style.fontSize = '18px';
-    price.style.fontWeight = '700';
-    price.textContent = `${plan.price} TREB Coin`;
-    const meta = document.createElement('small');
-    meta.style.color = 'var(--muted)';
-    const perMonth = (plan.price / plan.months).toFixed(2);
-    meta.textContent = `${perMonth}/мес • ${plan.days} дн.`;
-    const btn = document.createElement('button');
-    btn.className = 'primary-btn full';
-    btn.type = 'button';
-    btn.textContent = isUserPremium(state.profile) ? 'Продлить' : 'Оформить';
-    btn.onclick = () => purchasePremiumPlan(plan);
-    card.appendChild(head);
-    card.appendChild(price);
-    card.appendChild(meta);
-    card.appendChild(btn);
-    grid.appendChild(card);
-  });
-}
-
-async function purchasePremiumPlan(plan) {
-  if (!state.user || !plan) return;
-  const current = Number(state.profile?.coins || 0);
-  if (current < plan.price) {
-    showToast('Trebs Premium', 'Недостаточно TREB Coin');
+async function confirmExchange() {
+  const mileAmount = Number(el('exchange-amount')?.value || 0);
+  const msgEl = el('exchange-msg');
+  if (!mileAmount || mileAmount <= 0) {
+    if (msgEl) msgEl.textContent = 'Укажите количество MILE Coin';
     return;
   }
-  const baseMs = isUserPremium(state.profile)
-    ? new Date(state.profile.premium_until).getTime()
-    : Date.now();
-  const nextUntil = new Date(baseMs + plan.days * 86400000).toISOString();
-  const nextCoins = Number((current - plan.price).toFixed(2));
-  const { error } = await sb
-    .from('profiles')
-    .update({ coins: nextCoins, premium_until: nextUntil })
-    .eq('id', state.user.id);
+  const { data, error } = await sb.rpc('exchange_mile_to_treb', { mile_amount: mileAmount });
   if (error) {
-    showToast('Ошибка', error.message);
+    if (msgEl) msgEl.textContent = error.message;
     return;
   }
-  state.profile.coins = nextCoins;
-  state.profile.premium_until = nextUntil;
-  state.profilesMap.set(state.user.id, state.profile);
-  renderPremiumModal();
-  if (typeof renderSelfProfileCard === 'function') renderSelfProfileCard();
-  showToast('Trebs Premium', `Подписка продлена на ${plan.label}`);
+  const received = data?.treb_received != null
+    ? Number(data.treb_received)
+    : Math.round((mileAmount / MILE_TO_TREB_RATE) * 100) / 100;
+  if (msgEl) msgEl.textContent = `Обмен выполнен: +${formatCoin(received)} TREB Coin`;
+  if (el('exchange-amount')) el('exchange-amount').value = '';
+  await loadMyProfile();
+  if (el('cases-treb-val')) el('cases-treb-val').textContent = formatCoin(state.profile?.coins);
+  if (el('cases-mile-val')) el('cases-mile-val').textContent = formatCoin(state.profile?.mile_coins);
 }
 
 function bindWalletEvents() {
-  const wBtn = el('wallet-btn');
-  if (wBtn) wBtn.onclick = openWalletModal;
-
-  const exBtn = el('exchange-btn');
-  if (exBtn) exBtn.onclick = openExchangeModal;
-
-  const premBtn = el('open-premium-btn');
-  if (premBtn) {
-    premBtn.onclick = () => {
-      renderPremiumModal();
-      openModal('premium-modal');
-    };
-  }
-
-  const exInput = el('exchange-amount');
-  if (exInput) exInput.addEventListener('input', updateExchangePreview);
-
-  const tSend = el('transfer-send-btn');
-  if (tSend) {
-    tSend.onclick = async () => {
-      const to = (el('transfer-to')?.value || '').trim().replace(/^@/, '');
-      const amount = Number(el('transfer-amount')?.value || 0);
-      const msg = el('transfer-msg');
-      if (!to || amount <= 0) {
-        if (msg) msg.textContent = 'Укажите @User и сумму TREB Coin';
-        return;
-      }
-      const { error } = await sb.rpc('transfer_coins', { recipient_username: to, amount });
-      if (error) {
-        if (msg) msg.textContent = error.message;
-        return;
-      }
-      if (msg) msg.textContent = `Переведено ${formatCoin(amount)} TREB Coin пользователю @${to}`;
-      if (el('transfer-amount')) el('transfer-amount').value = '';
-      await refreshBalances();
-    };
-  }
-
-  const exConfirm = el('exchange-confirm-btn');
-  if (exConfirm) {
-    exConfirm.onclick = async () => {
-      const mileAmount = Number(el('exchange-amount')?.value || 0);
-      const msg = el('exchange-msg');
-      if (!mileAmount || mileAmount <= 0) {
-        if (msg) msg.textContent = 'Укажите количество MILE Coin';
-        return;
-      }
-      const { error } = await sb.rpc('exchange_mile_to_treb', { mile_amount: mileAmount });
-      if (error) {
-        if (msg) msg.textContent = error.message;
-        return;
-      }
-      if (msg) msg.textContent = `Обмен выполнен: ${formatCoin(mileAmount)} MILE Coin → ${formatCoin(mileAmount * MILE_TO_TREB_RATE)} TREB Coin`;
-      await refreshBalances();
-    };
-  }
+  if (el('wallet-btn')) el('wallet-btn').onclick = openWalletModal;
+  if (el('transfer-send-btn')) el('transfer-send-btn').onclick = sendTransfer;
+  if (el('exchange-btn')) el('exchange-btn').onclick = openExchangeModal;
+  if (el('exchange-confirm-btn')) el('exchange-confirm-btn').onclick = confirmExchange;
 }

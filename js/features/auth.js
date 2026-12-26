@@ -60,18 +60,16 @@ async function enterApp() {
     if (el('banned-screen')) el('banned-screen').classList.add('hidden');
     el('auth-screen').classList.add('hidden');
     el('app-screen').classList.remove('hidden');
-    if (el('app-version')) el('app-version').textContent = APP_VERSION;
-    applyDockState();
+    el('app-version').textContent = APP_VERSION;
     await loadMyProfile();
     if (isUserBannedOrFrozen(state.profile)) {
       showBannedScreen(state.profile);
       return;
     }
-    if (typeof loadContacts === 'function') await loadContacts();
-    if (typeof loadAllProfiles === 'function') await loadAllProfiles();
-    if (typeof loadRooms === 'function') await loadRooms();
-    if (typeof subscribeRealtime === 'function') subscribeRealtime();
-    if (typeof startIdleCallPoller === 'function') startIdleCallPoller();
+    await loadContacts();
+    await loadAllProfiles();
+    await loadRooms();
+    subscribeRealtime();
     pingPresence();
     if (state.presenceInterval) clearInterval(state.presenceInterval);
     state.presenceInterval = setInterval(pingPresence, 30000);
@@ -86,39 +84,25 @@ async function enterApp() {
   }
 }
 
-function applyActiveAppSkin(skinKey) {
-  document.body.className = document.body.className.replace(/\bskin-[a-z0-9_-]+/g, '').trim();
-  if (skinKey) document.body.classList.add('skin-' + skinKey);
-}
-
 async function loadMyProfile() {
   const { data } = await sb.from('profiles').select('*').eq('id', state.user.id).maybeSingle();
   if (data) {
     state.profile = data;
     state.profilesMap.set(data.id, data);
-    if (el('my-name')) {
-      el('my-name').textContent = data.display_name || data.username || 'Пользователь';
-      appendPremiumBadge(el('my-name'), data);
-    }
-    if (el('my-username')) el('my-username').textContent = '@' + (data.username || 'User').replace(/^@/, '');
-    if (typeof updateBalanceUI === 'function') {
-      updateBalanceUI();
-    } else {
-      if (el('treb-balance')) el('treb-balance').textContent = formatCoin(data.coins);
-      if (el('mile-balance')) el('mile-balance').textContent = formatCoin(data.mile_coins);
-    }
+    el('my-name').textContent = data.display_name || data.username || 'Пользователь';
+    appendPremiumBadge(el('my-name'), data);
+    el('my-username').textContent = '@' + (data.username || 'User').replace(/^@/, '');
+    el('treb-balance').textContent = formatCoin(data.coins);
+    el('mile-balance').textContent = formatCoin(data.mile_coins);
     renderAvatar(el('my-avatar'), data, data.display_name || data.username);
     const admin = isOwnerAdmin();
     if (el('open-admin-btn')) el('open-admin-btn').classList.toggle('hidden', !admin);
     if (el('settings-admin-btn')) el('settings-admin-btn').classList.toggle('hidden', !admin);
-    applyActiveAppSkin(data.active_app_skin || '');
     const savedTheme = localStorage.getItem('trebs_theme');
     if (savedTheme === 'custom' && isUserPremium(data) && data.custom_theme) {
       applyTheme('custom');
     } else if (savedTheme === 'custom' && !isUserPremium(data)) {
       applyTheme('monolith');
-    } else {
-      applyTheme(savedTheme || 'monolith');
     }
   }
 }
@@ -128,24 +112,26 @@ function openMyProfileModal() {
   const hasAvatar = !!p.avatar_url;
   const hasBanner = !!p.banner_url;
   const [b1, b2] = parseBannerColors(p.banner_color);
+
   const isPrem = isUserPremium(p);
   const bgVal = p.profile_bg || '';
   const isBgImg = /^https?:\/\//i.test(bgVal);
-  const [bg1, bg2] = isBgImg ? ['#151821', '#0d0f14'] : parseBannerColors(bgVal || '#151821,#0d0f14');
+  const [bg1, bg2] = isBgImg ? ['#140d24', '#1d1433'] : parseBannerColors(bgVal || '#140d24,#1d1433');
 
   applyBannerStyle(el('mp-banner'), p.banner_url, p.banner_color);
   applyProfileBg(el('mp-body'), isPrem ? bgVal : '');
   renderAvatar(el('mp-avatar'), p, p.display_name || p.username);
-  if (el('mp-name')) {
-    el('mp-name').textContent = p.display_name || p.username || 'Пользователь';
-    appendPremiumBadge(el('mp-name'), p);
-  }
-  if (el('mp-username')) el('mp-username').textContent = '@' + (p.username || 'User').replace(/^@/, '');
-  if (el('set-display-name')) el('set-display-name').value = p.display_name || '';
-  if (el('set-bio')) el('set-bio').value = p.bio || '';
-  if (el('set-avatar-color')) el('set-avatar-color').value = p.avatar_color || '#ff4d1c';
-  if (el('set-banner-color')) el('set-banner-color').value = b1;
-  if (el('set-banner-color-2')) el('set-banner-color-2').value = b2;
+  el('mp-name').textContent = p.display_name || p.username || 'Пользователь';
+  appendPremiumBadge(el('mp-name'), p);
+  el('mp-username').textContent = '@' + (p.username || 'User').replace(/^@/, '');
+  el('set-display-name').value = p.display_name || '';
+  el('set-bio').value = p.bio || '';
+  const bioEl = el('set-bio');
+  bioEl.style.height = 'auto';
+  bioEl.style.height = bioEl.scrollHeight + 'px';
+  el('set-avatar-color').value = p.avatar_color || '#7c3aed';
+  el('set-banner-color').value = b1;
+  el('set-banner-color-2').value = b2;
   if (el('set-profile-bg-1')) el('set-profile-bg-1').value = bg1;
   if (el('set-profile-bg-2')) el('set-profile-bg-2').value = bg2;
   if (el('set-badge-emoji')) el('set-badge-emoji').value = p.premium_badge_emoji || '⭐';
@@ -153,12 +139,13 @@ function openMyProfileModal() {
   if (el('mp-premium-lock-note')) el('mp-premium-lock-note').classList.toggle('hidden', isPrem);
   if (el('remove-profile-bg-btn')) el('remove-profile-bg-btn').classList.toggle('hidden', !bgVal);
 
-  if (el('remove-avatar-btn')) el('remove-avatar-btn').classList.toggle('hidden', !hasAvatar);
-  if (el('remove-banner-btn')) el('remove-banner-btn').classList.toggle('hidden', !hasBanner);
-  if (el('remove-media-row')) el('remove-media-row').classList.toggle('hidden', !hasAvatar && !hasBanner);
-  if (el('avatar-color-wrap')) el('avatar-color-wrap').classList.toggle('hidden', hasAvatar);
-  if (el('banner-color-wrap')) el('banner-color-wrap').classList.toggle('hidden', hasBanner);
-  if (el('color-picks-row')) el('color-picks-row').classList.toggle('hidden', hasAvatar && hasBanner);
+  el('remove-avatar-btn').classList.toggle('hidden', !hasAvatar);
+  el('remove-banner-btn').classList.toggle('hidden', !hasBanner);
+  el('remove-media-row').classList.toggle('hidden', !hasAvatar && !hasBanner);
+
+  el('avatar-color-wrap').classList.toggle('hidden', hasAvatar);
+  el('banner-color-wrap').classList.toggle('hidden', hasBanner);
+  el('color-picks-row').classList.toggle('hidden', hasAvatar && hasBanner);
 
   openModal('my-profile-modal');
 }
@@ -166,24 +153,24 @@ function openMyProfileModal() {
 async function refreshMfaStatus() {
   const { data } = await sb.auth.mfa.listFactors();
   const verified = (data?.totp || []).find((f) => f.status === 'verified');
-  if (el('mfa-qr-wrap')) el('mfa-qr-wrap').classList.add('hidden');
+  el('mfa-qr-wrap').classList.add('hidden');
   if (verified) {
     state.mfaFactorId = verified.id;
-    if (el('mfa-status-text')) el('mfa-status-text').textContent = '2FA включена';
-    if (el('mfa-enable-btn')) el('mfa-enable-btn').classList.add('hidden');
-    if (el('mfa-disable-btn')) el('mfa-disable-btn').classList.remove('hidden');
+    el('mfa-status-text').textContent = '2FA включена';
+    el('mfa-enable-btn').classList.add('hidden');
+    el('mfa-disable-btn').classList.remove('hidden');
   } else {
     state.mfaFactorId = null;
-    if (el('mfa-status-text')) el('mfa-status-text').textContent = '2FA не подключена';
-    if (el('mfa-enable-btn')) el('mfa-enable-btn').classList.remove('hidden');
-    if (el('mfa-disable-btn')) el('mfa-disable-btn').classList.add('hidden');
+    el('mfa-status-text').textContent = '2FA не подключена';
+    el('mfa-enable-btn').classList.remove('hidden');
+    el('mfa-disable-btn').classList.add('hidden');
   }
 }
 
 async function verifyMfaLogin() {
   try {
     setAuthMessages('', '');
-    const code = (el('mfa-login-code')?.value || '').trim();
+    const code = el('mfa-login-code').value.trim();
     if (!code) { setAuthMessages('Введите код из приложения', ''); return; }
     const { data, error } = await sb.auth.mfa.verify({
       factorId: state.mfaFactorId,
@@ -201,8 +188,8 @@ async function verifyMfaLogin() {
 }
 
 function previewBannerGradient() {
-  const c1 = el('set-banner-color')?.value || '#ff4d1c';
-  const c2 = el('set-banner-color-2')?.value || '#151821';
+  const c1 = el('set-banner-color').value;
+  const c2 = el('set-banner-color-2').value;
   applyBannerStyle(el('mp-banner'), null, c1 === c2 ? c1 : `${c1},${c2}`);
 }
 
@@ -223,34 +210,32 @@ function openPremiumModal() {
     grid.innerHTML = '';
     PREMIUM_PLANS.forEach((plan) => {
       const card = document.createElement('div');
-      card.className = 'plan-card' + (plan.months === 12 ? ' best' : '');
+      card.className = 'premium-plan-card' + (plan.months === 12 ? ' best' : '');
       const fullPrice = 499 * plan.months;
       const save = fullPrice - plan.price;
       const perMonth = (plan.price / plan.months).toFixed(2);
       const top = document.createElement('div');
-      top.className = 'plan-card-head';
+      top.className = 'plan-top';
       const title = document.createElement('strong');
       title.textContent = plan.label;
       top.appendChild(title);
       if (plan.badge) {
         const tag = document.createElement('span');
-        tag.className = 'plan-badge';
+        tag.className = 'premium-discount-tag';
         tag.textContent = plan.badge;
         top.appendChild(tag);
       }
       const priceRow = document.createElement('div');
-      priceRow.style.fontFamily = 'var(--font-display)';
-      priceRow.style.fontSize = '18px';
-      priceRow.style.fontWeight = '700';
+      priceRow.className = 'plan-price';
       priceRow.textContent = `${plan.price} TREB Coin`;
-      const meta = document.createElement('small');
-      meta.style.color = 'var(--muted)';
+      const meta = document.createElement('div');
+      meta.className = 'plan-meta muted';
       meta.textContent = save > 0
         ? `${perMonth}/мес • экономия ${save} TREB (${plan.discount}%) • ${plan.days} дн.`
         : `Базовая цена • ${plan.days} дн.`;
       const btn = document.createElement('button');
       btn.type = 'button';
-      btn.className = 'primary-btn full';
+      btn.className = 'primary-btn full-width small';
       btn.textContent = isPrem ? 'Продлить' : 'Подключить';
       btn.onclick = () => buyPremiumPlan(plan.months, plan.price, plan.label);
       card.appendChild(top);
@@ -260,7 +245,8 @@ function openPremiumModal() {
       grid.appendChild(card);
     });
   }
-  if (el('premium-msg')) el('premium-msg').textContent = '';
+  const msg = el('premium-msg');
+  if (msg) msg.textContent = '';
   openModal('premium-modal');
 }
 
@@ -320,7 +306,7 @@ function readCustomThemeInputs() {
 }
 
 function previewProfileBgGradient() {
-  const c1 = el('set-profile-bg-1')?.value || '#151821';
-  const c2 = el('set-profile-bg-2')?.value || '#0d0f14';
+  const c1 = el('set-profile-bg-1')?.value || '#140d24';
+  const c2 = el('set-profile-bg-2')?.value || '#1d1433';
   applyProfileBg(el('mp-body'), c1 === c2 ? c1 : `${c1},${c2}`);
 }
