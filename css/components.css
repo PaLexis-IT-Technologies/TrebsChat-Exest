@@ -757,3 +757,95 @@ label.field-label,
     align-items: stretch;
   }
 }
+
+.deck-filters {
+  flex-wrap: wrap;
+  gap: 5px;
+  overflow-x: visible;
+}
+
+.filter-pill {
+  padding: 5px 10px;
+  font-size: 11.5px;
+}
+
+.color-pick-row {
+  justify-content: space-between;
+}
+
+.color-pick-row span {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--muted);
+}
+
+.color-pick-row input[type="color"] {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 28px;
+  height: 28px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  border-radius: 9px;
+  overflow: hidden;
+  padding: 0;
+  background: transparent;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.color-pick-row input[type="color"]::-webkit-color-swatch-wrapper {
+  padding: 0;
+}
+
+.color-pick-row input[type="color"]::-webkit-color-swatch {
+  border: none;
+  border-radius: 8px;
+}
+
+.color-pick-row input[type="color"]::-moz-color-swatch {
+  border: none;
+  border-radius: 8px;
+}
+
+select {
+  appearance: none;
+  -webkit-appearance: none;
+  background-color: var(--surface-2);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%238c909c' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 12px center;
+  padding-right: 34px;
+  cursor: pointer;
+}
+
+.profile-card .modal-close {
+  color: #fff;
+  background: rgba(6, 7, 10, 0.65);
+  border-color: rgba(255, 255, 255, 0.22);
+}
+
+.apple-emoji {
+  width: 1.2em;
+  height: 1.2em;
+  vertical-align: -0.22em;
+  display: inline-block;
+  object-fit: contain;
+  margin: 0 0.04em;
+  pointer-events: none;
+  user-select: none;
+}
+
+.ctx-react-btn .apple-emoji {
+  width: 22px;
+  height: 22px;
+  vertical-align: middle;
+  margin: 0;
+}
+
+.reaction-chip .apple-emoji {
+  width: 16px;
+  height: 16px;
+  vertical-align: -0.2em;
+}
