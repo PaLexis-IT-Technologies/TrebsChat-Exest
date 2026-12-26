@@ -99,7 +99,7 @@ async function loadRooms() {
       if (userIds.length) {
         const { data: profs } = await sb
           .from('profiles')
-          .select('id, username, display_name, avatar_url, bio, banner_color_1, banner_color_2, is_premium, premium_until, badge_emoji, last_seen, is_banned, frozen_until, active_skin, active_frame, active_style')
+          .select('*')
           .in('id', userIds);
         (profs || []).forEach(p => {
           profilesById[p.id] = p;
@@ -123,7 +123,7 @@ async function loadRooms() {
     if (roomIds.length) {
       const { data: lastMsgs } = await sb
         .from('messages')
-        .select('room_id, content, msg_type, created_at, deleted_at, file_name')
+        .select('room_id, content, msg_type, created_at')
         .in('room_id', roomIds)
         .order('created_at', { ascending: false })
         .limit(Math.max(60, roomIds.length * 4));
@@ -217,12 +217,20 @@ function renderRoomList() {
   });
 }
 
-async function openRoom(roomId) {
-  if (!roomId) return;
-  state.currentRoomId = roomId;
+function renderChatList() {
+  return renderRoomList();
+}
+
+function clearComposeContext() {
   state.replyTo = null;
   state.editingMsg = null;
   updateComposerContextBar();
+}
+
+async function openRoom(roomId) {
+  if (!roomId) return;
+  state.currentRoomId = roomId;
+  clearComposeContext();
 
   const room = (state.rooms || []).find(r => r.id === roomId);
   if (typeof applyChatRoomAtmosphere === 'function') applyChatRoomAtmosphere(room);
@@ -316,7 +324,7 @@ async function loadMessages(roomId) {
     if (missingIds.length) {
       const { data: profs } = await sb
         .from('profiles')
-        .select('id, username, display_name, avatar_url, is_premium, premium_until, badge_emoji, last_seen, active_frame, active_style')
+        .select('*')
         .in('id', missingIds);
       (profs || []).forEach(p => {
         state.profiles[p.id] = p;
@@ -700,11 +708,7 @@ function updateComposerContextBar() {
   cancel.type = 'button';
   cancel.className = 'icon-btn';
   cancel.textContent = '✕';
-  cancel.addEventListener('click', () => {
-    state.replyTo = null;
-    state.editingMsg = null;
-    updateComposerContextBar();
-  });
+  cancel.addEventListener('click', () => clearComposeContext());
 
   bar.append(label, cancel);
 }
